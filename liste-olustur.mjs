@@ -52,6 +52,8 @@ const sadelestir = (text) =>
 function kpssCografyaMi(title, description = '') {
   const name = sadelestir(title);
   if (!name.includes('cografya') || name.includes('oabt')) return false;
+  // "Tarih Coğrafya Denemeleri" gibi karışık listeler. "Sınav tarihi" takılmaz.
+  if (/\btarih\b/.test(name)) return false;
   return /\b(kpss|ags)/.test(`${name} ${sadelestir(description)}`);
 }
 
