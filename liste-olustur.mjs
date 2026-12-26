@@ -55,6 +55,18 @@ function kpssCografyaMi(title, description = '') {
   return /\b(kpss|ags)/.test(`${name} ${sadelestir(description)}`);
 }
 
+/** Kapak, listenin ilk videosudur. */
+const ilkVideo = (playlist) => playlist.thumbnailUrl.match(/\/vi\/([^/]+)\//)?.[1];
+
+/**
+ * Aynı videoyla başlayan iki listeden biri çoğu zaman kopyadır: başka bir
+ * kanalın kaydettiği ya da öğretmenin aynı dersleri ikinci kez dizdiği liste.
+ */
+const kopyaMi = (a, b) =>
+  ilkVideo(a) !== undefined &&
+  ilkVideo(a) === ilkVideo(b) &&
+  (a.channel !== b.channel || Math.abs(a.videoCount - b.videoCount) <= 2);
+
 export async function listeOlustur(apiKey, aramalar = ARAMALAR, now = Date.now()) {
   const found = [];
   for (const q of aramalar) {
@@ -85,13 +97,15 @@ export async function listeOlustur(apiKey, aramalar = ARAMALAR, now = Date.now()
     const videoCount = contentDetails?.itemCount ?? 0;
     if (!snippet?.title || videoCount < 2) continue;
     if (!ONERILER.includes(id) && !kpssCografyaMi(snippet.title, snippet.description)) continue;
-    playlists.push({
+    const playlist = {
       playlistId: id,
-      title: snippet.title,
-      channel: snippet.channelTitle ?? '',
+      title: snippet.title.trim(),
+      channel: (snippet.channelTitle ?? '').trim(),
       thumbnailUrl: snippet.thumbnails?.medium?.url ?? snippet.thumbnails?.high?.url ?? '',
       videoCount,
-    });
+    };
+    if (!ONERILER.includes(id) && playlists.some((other) => kopyaMi(playlist, other))) continue;
+    playlists.push(playlist);
   }
   if (playlists.length === 0) throw new Error('Uygun liste kalmadı.');
   return { fetchedAt: now, playlists: playlists.slice(0, EN_FAZLA_LISTE) };
