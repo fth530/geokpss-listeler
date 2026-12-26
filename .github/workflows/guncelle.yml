@@ -1,0 +1,46 @@
+name: Listeyi güncelle
+
+on:
+  schedule:
+    # Her gün 08:23 UTC (Türkiye 11:23): YouTube'un günlük hakkı yeni yenilenmiş olur.
+    - cron: '23 8 * * *'
+  # Actions sekmesinden elle de çalıştırılabilir.
+  workflow_dispatch:
+
+permissions:
+  contents: write # durum.json kaydı
+  pages: write
+  id-token: write
+
+concurrency:
+  group: guncelle
+
+jobs:
+  guncelle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.yayin.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: YouTube'da ara
+        run: node liste-olustur.mjs site/liste.json
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - name: Yayınla
+        id: yayin
+        uses: actions/deploy-pages@v4
+      # Listenin kendisi repoya yazılmaz: YouTube verisi 30 günden uzun saklanamaz,
+      # repo geçmişi ise silinmez. Yalnızca tarih ve sayı kaydedilir.
+      - name: Tarihi kaydet
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add durum.json
+          git commit -m 'Liste güncellendi'
+          git push

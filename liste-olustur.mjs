@@ -1,0 +1,119 @@
+/**
+ * YouTube'daki KPSS coğrafya oynatma listelerini bulur ve GeoKPSS'in okuduğu
+ * dosyayı yazar. Paket gerektirmez.
+ *
+ *   YOUTUBE_API_KEY=... node liste-olustur.mjs site/liste.json
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+/** Her biri günlük yaklaşık 100 aramadan birini kullanır. */
+export const ARAMALAR = [
+  'kpss coğrafya',
+  'kpss coğrafya konu anlatımı',
+  'kpss coğrafya soru çözümü',
+  'kpss coğrafya genel tekrar',
+  'ags coğrafya',
+];
+
+/** Arama getirmese de listede kalan öneriler; YouTube'dan silinen çıkarılır. */
+export const ONERILER = [
+  'PLnBnugScc-7ImTQrm8DvvMFHByN5Pg31V',
+  'PLnBnugScc-7IKYJgSCVqj7_Ozd4l0lN1t',
+  'PLnBnugScc-7JVBL1LinFUVz3nzLPe7ROE',
+  'PLnBnugScc-7IGIbGbMU46xf6pBV6YyEtd',
+  'PL5kIOunpmSBOBDQbSpgzjR8PgClHVmxgK',
+  'PLPlLdubQ1fMufCjzSafcuK3z0vqmoechH',
+  'PL8xiaE-wCWlaqe7mplhO-fd6kQgOAYHh_',
+  'PL5kIOunpmSBNtQ4Z78DUUI_YCj_zebfiN',
+];
+
+const EN_FAZLA_LISTE = 200;
+
+async function youtube(path, params, apiKey) {
+  // Anahtar adrese değil başlığa yazılır, böylece hata kayıtlarına düşmez.
+  const response = await fetch(`https://www.googleapis.com/youtube/v3/${path}?${new URLSearchParams(params)}`, {
+    headers: { 'X-Goog-Api-Key': apiKey },
+  });
+  if (!response.ok) throw new Error(`YouTube ${path} isteğine ${response.status} yanıtı verdi.`);
+  const { items } = await response.json();
+  if (!Array.isArray(items)) throw new Error(`YouTube ${path} yanıtı beklenen biçimde değil.`);
+  return items;
+}
+
+const sadelestir = (text) =>
+  text
+    .replace(/[İIı]/g, 'i')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+function kpssCografyaMi(title, description = '') {
+  const name = sadelestir(title);
+  if (!name.includes('cografya') || name.includes('oabt')) return false;
+  return /\b(kpss|ags)/.test(`${name} ${sadelestir(description)}`);
+}
+
+export async function listeOlustur(apiKey, aramalar = ARAMALAR, now = Date.now()) {
+  const found = [];
+  for (const q of aramalar) {
+    const items = await youtube(
+      'search',
+      { part: 'id', type: 'playlist', q, maxResults: '50', relevanceLanguage: 'tr', regionCode: 'TR' },
+      apiKey,
+    );
+    for (const item of items) if (item.id?.playlistId) found.push(item.id.playlistId);
+  }
+  // Boş arama yanıtı, dünkü iyi dosyanın üzerine yazılmasın.
+  if (found.length === 0) throw new Error('YouTube araması hiç liste getirmedi.');
+
+  const ids = [...new Set([...found, ...ONERILER])];
+  const byId = new Map();
+  for (let start = 0; start < ids.length; start += 50) {
+    const items = await youtube(
+      'playlists',
+      { part: 'snippet,contentDetails', id: ids.slice(start, start + 50).join(','), maxResults: '50' },
+      apiKey,
+    );
+    for (const item of items) byId.set(item.id, item);
+  }
+
+  const playlists = [];
+  for (const id of ids) {
+    const { snippet, contentDetails } = byId.get(id) ?? {};
+    const videoCount = contentDetails?.itemCount ?? 0;
+    if (!snippet?.title || videoCount < 2) continue;
+    if (!ONERILER.includes(id) && !kpssCografyaMi(snippet.title, snippet.description)) continue;
+    playlists.push({
+      playlistId: id,
+      title: snippet.title,
+      channel: snippet.channelTitle ?? '',
+      thumbnailUrl: snippet.thumbnails?.medium?.url ?? snippet.thumbnails?.high?.url ?? '',
+      videoCount,
+    });
+  }
+  if (playlists.length === 0) throw new Error('Uygun liste kalmadı.');
+  return { fetchedAt: now, playlists: playlists.slice(0, EN_FAZLA_LISTE) };
+}
+
+async function main() {
+  const apiKey = process.env.YOUTUBE_API_KEY?.trim();
+  if (!apiKey) throw new Error('YOUTUBE_API_KEY yok. Settings > Secrets and variables > Actions altına ekle.');
+  const target = process.argv[2] ?? 'site/liste.json';
+  const liste = await listeOlustur(apiKey);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, `${JSON.stringify(liste)}\n`);
+  writeFileSync(
+    'durum.json',
+    `${JSON.stringify({ sonGuncelleme: new Date(liste.fetchedAt).toISOString(), listeSayisi: liste.playlists.length }, null, 2)}\n`,
+  );
+  console.log(`${liste.playlists.length} liste yazıldı.`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
