@@ -3,6 +3,7 @@
 GeoKPSS uygulamasındaki "Liste bul" ekranının okuduğu dosyayı günde bir kez yeniler.
 
 - Yayınlanan dosya: https://fth530.github.io/geokpss-listeler/liste.json
+- Her listenin videoları: `https://fth530.github.io/geokpss-listeler/videolar/<liste>.json`
 - Son başarılı güncelleme: [durum.json](durum.json)
 - Elle güncellemek için: **Actions > Listeyi güncelle > Run workflow**
 
