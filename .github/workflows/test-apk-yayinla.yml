@@ -1,0 +1,40 @@
+# Geçici: hazır test APK'sını bir kez ön sürüm olarak koyar. Listelerin günlük yenilenmesiyle ilgisi yoktur.
+name: Test APK yayınla
+on:
+  workflow_dispatch:
+    inputs:
+      kaynak:
+        description: 'Kısa süreli indirme adresi'
+        required: true
+permissions:
+  contents: write
+jobs:
+  yayinla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Yayınla ve girişsiz indirmeyi dene
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ZIP_SHA256: 7d0f535b530be3a2d62a68ea6e3f9d9ffe64063ae82c292430febc051358eb3a
+          ETIKET: test-2026-12-27
+        run: |
+          set -euo pipefail
+          kaynak=$(jq -r .inputs.kaynak "$GITHUB_EVENT_PATH")
+          echo "::add-mask::$kaynak"
+          curl -fsS -o a.zip "$kaynak"
+          echo "$ZIP_SHA256  a.zip" | sha256sum -c -
+          mkdir dis && unzip -q a.zip -d dis
+          mv dis/*.apk GeoKPSS-test.apk
+          cat > not.md <<'N'
+          Android 7 ve üstü telefonlar için deneme sürümü. Mağaza sürümü değildir.
+
+          Kurmak için aşağıdaki **GeoKPSS-test.apk** dosyasını telefonda indirip aç.
+          N
+          gh release create "$ETIKET" GeoKPSS-test.apk --prerelease --latest=false --title 'GeoKPSS deneme sürümü (27 Aralık 2026)' --notes-file not.md
+          adres="https://github.com/$GH_REPO/releases/download/$ETIKET/GeoKPSS-test.apk"
+          sleep 5
+          kod=$(curl -sSL -o indi.apk -w '%{http_code}' "$adres")
+          cmp GeoKPSS-test.apk indi.apk
+          echo "::notice title=YAYIN::girissiz=$kod ayni=evet boyut=$(stat -c %s indi.apk) sha256=$(sha256sum indi.apk | cut -d' ' -f1)"
